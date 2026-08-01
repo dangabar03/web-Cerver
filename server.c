@@ -41,10 +41,10 @@ void readMessage(int connectionfd)
         }
     } while (strstr(buff, "\r\n\r\n") == NULL);
 
-    parseRequestLine(buff, total, &req);
+    parseRequestLine(buff, total, &req, connectionfd);
 }
 
-int main()
+int main(void)
 {
     printf("Web Cerver!\n");
 

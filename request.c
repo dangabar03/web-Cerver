@@ -47,7 +47,7 @@ struct Headers *addHeader(char *key, char *value, struct Headers *head)
     return node;
 }
 
-void getHeaders(char *buff, int index, struct RequestLine *initRequest)
+void getHeaders(char *buff, int index, struct RequestLine *initRequest, int connectionfd)
 {
     struct Headers *head = NULL;
     int ix = index;
@@ -81,8 +81,20 @@ void getHeaders(char *buff, int index, struct RequestLine *initRequest)
             exit(-1);
         }
 
-        // idemo do \r\n
-        int startOfValue = colonIndex + 1;
+        // fix trailing whitespace in value
+        int num = 1;
+        for (int i = colonIndex + 1;; ++i)
+        {
+            if (buff[i] == ' ')
+            {
+                ++num;
+            }else {
+                break;
+            }
+        }
+
+        // we advancing until \r
+        int startOfValue = colonIndex + num;
         int endOfValue;
         for (int j = startOfValue;; ++j)
         {
@@ -120,17 +132,17 @@ void getHeaders(char *buff, int index, struct RequestLine *initRequest)
 
     if (initRequest->method == GET)
     {
-        handleGetRequest(initRequest, head);
+        handleGetRequest(initRequest, head, connectionfd);
     }
     else if (initRequest->method == POST)
     {
-        handlePostRequest(initRequest, head);
+        handlePostRequest(initRequest, head, connectionfd);
     }
 
     freeList(head);
 }
 
-void parseRequestLine(char *buff, int n, struct RequestLine *req)
+void parseRequestLine(char *buff, int n, struct RequestLine *req, int connectionfd)
 {
     int z = 0;
     // // prvi razmak
@@ -224,5 +236,5 @@ void parseRequestLine(char *buff, int n, struct RequestLine *req)
     printf("\n****************HTTP REQUEST STRUCUTURE********************\n");
     printf("\nMETHOD: %d PATH: %s VERSION: %s\n", req->method, req->path, req->httpVersion);
 
-    getHeaders(buff, z + 2, req);
+    getHeaders(buff, z + 2, req, connectionfd);
 }

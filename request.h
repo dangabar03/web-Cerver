@@ -23,6 +23,6 @@ struct Headers
 void freeList(struct Headers *head);
 void printListHeaders(struct Headers *head);
 struct Headers *addHeader(char *key, char *value, struct Headers *head);
-void getHeaders(char *buff, int index, struct RequestLine *initRequest);
-void parseRequestLine(char *buff, int n, struct RequestLine *req);
+void getHeaders(char *buff, int index, struct RequestLine *initRequest, int connectionfd);
+void parseRequestLine(char *buff, int n, struct RequestLine *req, int connectionfd);
 #endif
