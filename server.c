@@ -11,8 +11,7 @@
 #define PORT 42069 // unsigned short(65000+)
 #define SIZE_OF_BUFFER 200
 
-
-//RFC9112
+// RFC9112
 /*The normal procedure for parsing an HTTP message
  is to read the start-line into a structure, read
  each header field line into a hash table by field
@@ -34,6 +33,124 @@ struct RequestLine
     char *path;
     char *httpVersion;
 } req;
+
+struct Headers
+{
+    char *headerKey;
+    char *headerValue;
+    struct Headers *next;
+};
+
+void freeList(struct Headers *head)
+{
+    while (head != NULL)
+    {
+        free(head->headerKey);
+        free(head->headerValue);
+        struct Headers *node = head->next;
+        free(head);
+        head = node;
+    }
+}
+
+void printListHeaders(struct Headers *head)
+{
+    if (head == NULL)
+    {
+        printf("\nLIST OF HEADERS IS EMPTY\n");
+        return;
+    }
+
+    while (head != NULL)
+    {
+        printf("%s: %s\n", head->headerKey, head->headerValue);
+        head = head->next;
+    }
+}
+
+static struct Headers *addHeader(char *key, char *value, struct Headers *head)
+{
+    struct Headers *node = (struct Headers *)malloc(sizeof(struct Headers));
+    node->headerKey = strdup(key);     // pravi rezervnu kopiju ne heap-u (SEE man strdup)
+    node->headerValue = strdup(value); // potrebno zarad lakseg free-a
+    node->next = head;
+
+    return node;
+}
+
+void getHeaders(char *buff, int index)
+{
+    struct Headers *head = NULL;
+    int ix = index;
+
+    while (1)
+    {
+        if (buff[ix] == '\r')
+        {
+            break;
+        }
+
+        int colonIndex = 0, counterToColon = 0;
+
+        // idemo do dvotacke
+        for (int i = ix;; ++i)
+        {
+            if (buff[i] == ':')
+            {
+                colonIndex = i;
+                break;
+            }
+            ++counterToColon;
+        }
+
+        int keyLen = colonIndex - ix;
+
+        // po RFC9112 ne sme da postoji whitespace pre :
+        if (buff[colonIndex - 1] == ' ' || buff[colonIndex - 1] == '\t')
+        {
+            printf("\nINVALID HEADER\nTrailing whitespace\n");
+            exit(-1);
+        }
+
+        // idemo do \r\n
+        int startOfValue = colonIndex + 1;
+        int endOfValue;
+        for (int j = startOfValue;; ++j)
+        {
+            if (buff[j] == '\r')
+            {
+                endOfValue = j;
+                break;
+            }
+        }
+
+        int valueLen = endOfValue - startOfValue;
+
+        char key[keyLen + 1], value[valueLen + 1];
+        // fill key
+        for (int x = 0; x < keyLen; ++x)
+        {
+            key[x] = buff[ix++];
+        }
+
+        key[keyLen] = '\0';
+
+        // fill value
+        for (int y = 0; y < valueLen; ++y)
+        {
+            value[y] = buff[startOfValue++];
+        }
+
+        value[valueLen] = '\0';
+
+        // printf("\nYour header: {%s: %s}\n", key, value);
+        head = addHeader(key, value, head);
+
+        ix = endOfValue + 2;
+    }
+    printListHeaders(head);
+    freeList(head);
+}
 
 void parseRequestLine(char *buff, int n)
 {
@@ -68,12 +185,12 @@ void parseRequestLine(char *buff, int n)
     if (strcmp(method, "GET") == 0)
     {
         req.method = GET;
-        printf("METHOD IS GET!\n");
+        printf("METHOD IS GET!\n");//obradi logiku za body
     }
     else if (strcmp(method, "POST") == 0)
     {
         req.method = POST;
-        printf("METHOD IS POST\n");
+        printf("METHOD IS POST\n");//obradi logiku za body
     }
     else
     {
@@ -128,18 +245,16 @@ void parseRequestLine(char *buff, int n)
     httpVersion[countCRLF] = '\0';
     req.httpVersion = httpVersion;
 
+    // printf("\n****************HTTP REQUEST STRUCUTURE********************\n");
+    // printf("\nMETHOD: %d PATH: %s VERSION: %s\n", req.method, req.path, req.httpVersion);
 
-
-
-    printf("\n****************HTTP REQUEST STRUCUTURE********************\n");
-    printf("\nMETHOD: %d PATH: %s VERSION: %s\n", req.method, req.path, req.httpVersion);
+    getHeaders(mainBuffer, z + 2);
 }
 
 void addToBuffer(char *buffer, ssize_t read, int l)
 {
     for (int i = l; i < read; ++i)
     {
-        // printf("%c->", buffer[i]);
         mainBuffer[i] = buffer[i];
     }
 }
@@ -148,11 +263,13 @@ void readMessage(int connectionfd)
 {
     char buff[SIZE_OF_BUFFER];
 
-    while (strstr(buff, "\r\n\r\n") == NULL)
+    do 
     {
         printf("\nSERVER READING...\n");
-        ssize_t successRead = read(connectionfd, buff, SIZE_OF_BUFFER);
+        ssize_t successRead = read(connectionfd, buff, SIZE_OF_BUFFER - 1);
 
+        printf("\n\n\n\n\nBYTES READ: %zd\n\n\n\n\n\n", successRead);
+        buff[successRead] = '\0';
         if (successRead == -1)
         {
             printf("\nERROR READING THE STREAM\n");
@@ -167,11 +284,7 @@ void readMessage(int connectionfd)
         {
             addToBuffer(buff, successRead, length);
         }
-        // printf("Client sent: \n%s\n", buff);
-    }
-    printf("\n**************MAIN BUFFER***************\n");
-    printf("%s", mainBuffer);
-    printf("\n****************************************\n");
+    }while (strstr(buff, "\r\n\r\n") == NULL);
 
     parseRequestLine(mainBuffer, strlen(mainBuffer));
 }
@@ -180,11 +293,10 @@ int main()
 {
     printf("Web Cerver!\n");
 
-    struct sockaddr_in lis_addr = {
-        .sin_family = AF_INET,
-        .sin_port = htons(PORT),           // Short
-        .sin_addr = inet_addr("127.0.0.1") // htonl(INADDR_ANY) // Long PROMENI
-    };
+    struct sockaddr_in lis_addr;
+    lis_addr.sin_family = AF_INET;
+    lis_addr.sin_port = htons(PORT);            // Short
+    inet_aton("127.0.0.1", &lis_addr.sin_addr); // htonl(INADDR_ANY) // Long PROMENI
 
     int socfd = socket(AF_INET, SOCK_STREAM, 0);
     setsockopt(socfd, SOL_SOCKET, SO_REUSEADDR, &(int){1}, sizeof(int)); // vidi ovo za int
